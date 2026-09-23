@@ -19,6 +19,7 @@ import {
 import { SearchSortOrder } from "@/providers/search-provider";
 import type {
   FacetSpecification,
+  FacetSpecificationItem,
   HitSpecification,
   SearchFacet,
   SearchFacetValue,
@@ -83,6 +84,7 @@ export class EntrystoreService {
     },
   };
   private facetSpecification: FacetSpecification = {};
+  private constrainedValuesCache = new Map<string, Promise<Set<string>>>();
 
   private constructor(config: EntryStoreConfig) {
     this.entryStore = new EntryStore(entryStoreBaseUrl(config.env));
@@ -184,6 +186,10 @@ export class EntrystoreService {
     dcat?: DCATData,
     entry?: Entry,
   ): Promise<SearchResult> {
+    if (!(await this.urlFacetValuesAllowed(request.facetValues))) {
+      return { hits: [], count: 0, facets: {}, esFacets: [] };
+    }
+
     const hits: SearchHit[] = [];
     const query = request.query;
     const lang = request.language || "sv";
@@ -219,6 +225,7 @@ export class EntrystoreService {
         this.facetSpecification.facets.length > 0
       ) {
         this.facetSpecification.facets.forEach((fSpec) => {
+          if (fSpec.urlParam) return;
           if (
             fSpec.type === ESType.literal ||
             fSpec.type === ESType.literal_s
@@ -239,7 +246,8 @@ export class EntrystoreService {
     if (request.facetValues && request.facetValues.length > 0) {
       const groupedFacets = Array.from(request.facetValues).reduce(
         (acc: { [facet: string]: SearchFacetValue[] }, obj) => {
-          const key = obj.facet;
+          // Facets sharing a predicate are kept apart by their customLabel
+          const key = obj.customLabel || obj.facet;
           if (!acc[key]) acc[key] = [];
           acc[key].push(obj);
           return acc;
@@ -247,8 +255,9 @@ export class EntrystoreService {
         {},
       );
 
-      Object.entries(groupedFacets).forEach(([key, fvalue]) => {
+      Object.values(groupedFacets).forEach((fvalue) => {
         if (fvalue?.length > 0) {
+          const key = fvalue[0].facet;
           switch (fvalue[0].facetType) {
             case ESType.literal:
             case ESType.literal_s:
@@ -495,7 +504,7 @@ export class EntrystoreService {
         (spec) => spec.predicate === f.resource,
       );
 
-      if (metaFacet) {
+      if (metaFacet && !f.urlParam) {
         facets[f.customLabel || f.resource] = {
           title: this.resourceLabel(metaFacet.predicate),
           name: metaFacet.name,
@@ -598,6 +607,101 @@ export class EntrystoreService {
     }
 
     return facets;
+  }
+
+  /** The URL-only facet spec that @param facetValue belongs to, if any. */
+  public getUrlFacetSpec(
+    facetValue: SearchFacetValue,
+  ): FacetSpecificationItem | undefined {
+    return this.facetSpecification.facets?.find(
+      (f) =>
+        f.urlParam &&
+        f.resource === facetValue.facet &&
+        f.customLabel === facetValue.customLabel,
+    );
+  }
+
+  /**
+   * Title of a URL-only facet value, or undefined if it doesn't satisfy the
+   * facet's value constraint.
+   */
+  public async getUrlFacetValueTitle(
+    facetSpec: FacetSpecificationItem,
+    uri: string,
+  ): Promise<string | undefined> {
+    if (facetSpec.valueConstraint) {
+      const allowed = await this.getConstrainedValues(
+        [uri],
+        facetSpec.valueConstraint,
+      );
+      if (!allowed.has(uri)) return undefined;
+    }
+    return entryCache.getValue(uri);
+  }
+
+  private async urlFacetValuesAllowed(
+    facetValues: SearchFacetValue[] = [],
+  ): Promise<boolean> {
+    for (const facetValue of facetValues) {
+      const constraint = this.getUrlFacetSpec(facetValue)?.valueConstraint;
+      if (!constraint) continue;
+      const allowed = await this.getConstrainedValues(
+        [facetValue.resource],
+        constraint,
+      );
+      if (!allowed.has(facetValue.resource)) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Returns the subset of @param uris whose resources match @param constraint.
+   * All matching resources are fetched once and cached, with their titles
+   * stored for display.
+   */
+  private async getConstrainedValues(
+    uris: string[],
+    constraint: NonNullable<FacetSpecificationItem["valueConstraint"]>,
+  ): Promise<Set<string>> {
+    const cacheKey = JSON.stringify(constraint);
+    let matching = this.constrainedValuesCache.get(cacheKey);
+    if (!matching) {
+      matching = this.fetchConstrainedResources(constraint).catch((error) => {
+        console.error("Error resolving constrained facet values:", error);
+        this.constrainedValuesCache.delete(cacheKey);
+        return new Set<string>();
+      });
+      this.constrainedValuesCache.set(cacheKey, matching);
+    }
+    const resources = await matching;
+    return new Set(uris.filter((uri) => resources.has(uri)));
+  }
+
+  private async fetchConstrainedResources(
+    constraint: NonNullable<FacetSpecificationItem["valueConstraint"]>,
+  ): Promise<Set<string>> {
+    const resources = new Set<string>();
+    const query = this.entryStore
+      .newSolrQuery()
+      .publicRead(true)
+      .rdfType(constraint.rdfTypes)
+      .limit(100);
+    for (const predicate of constraint.requiredProperties ?? []) {
+      query.uriProperty(predicate, "*");
+    }
+
+    await query.list().forEach((entry) => {
+      const uri = entry.getResourceURI();
+      resources.add(uri);
+      const title = getLocalizedValue(
+        entry.getAllMetadata(),
+        "dcterms:title",
+        uri,
+        this.lang,
+      );
+      if (title) entryCache.set(uri, title);
+    });
+    return resources;
   }
 
   public async processFacets(

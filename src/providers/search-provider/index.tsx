@@ -701,10 +701,14 @@ class SearchProviderClass extends Component<
     const sortOrder =
       this.state.request?.sortOrder || SearchSortOrder.score_desc;
 
-    const facets =
-      this.state.request?.facetValues?.map(
-        (fval: SearchFacetValue) => fval.facetValueString,
-      ) || [];
+    // URL-only facets get their own parameter instead of joining `f`
+    const facets: string[] = [];
+    const urlFacetParams: Record<string, string> = {};
+    this.state.request?.facetValues?.forEach((fval: SearchFacetValue) => {
+      const urlParam = this.entrystoreService.getUrlFacetSpec(fval)?.urlParam;
+      if (urlParam) urlFacetParams[urlParam] = fval.resource;
+      else facets.push(fval.facetValueString);
+    });
 
     if (this.state.request.esRdfTypes) {
       const getKeyFromValue = (value: string) =>
@@ -722,6 +726,7 @@ class SearchProviderClass extends Component<
       t: take.toString(),
       f: facets.join("$"),
       rt: rdftypes.join("$"),
+      ...urlFacetParams,
     });
 
     const newUrl = `${window.location.pathname}?${searchParams.toString()}`;
@@ -806,6 +811,27 @@ class SearchProviderClass extends Component<
           customLabel:
             facetstring[8] !== "undefined" ? facetstring[8] : undefined,
         });
+      });
+    }
+
+    // Parse URL-only facets, e.g. ?spec=<uri>
+    for (const facetSpec of this.props.facetSpecification?.facets ?? []) {
+      const uri = facetSpec.urlParam && qs[facetSpec.urlParam];
+      if (!uri) continue;
+
+      const title =
+        (await this.entrystoreService.getUrlFacetValueTitle(facetSpec, uri)) ||
+        uri;
+      const facetTitle = this.props.i18n.resourceLabel(facetSpec.resource);
+      queryfacets.push({
+        count: 0,
+        facetType: facetSpec.type,
+        facet: facetSpec.resource,
+        facetValueString: `${facetSpec.resource}||${uri}||false||${facetSpec.type}||${facetTitle}||${title}||undefined||undefined||${facetSpec.customLabel}`,
+        related: false,
+        resource: uri,
+        title,
+        customLabel: facetSpec.customLabel,
       });
     }
 

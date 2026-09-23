@@ -12,6 +12,7 @@
   "http://dataportal.se/filter/spec-non-interoperable": "Ej Interoperabel",
   "http://dataportal.se/filter/spec-profile": "Interoperabel Profilspecifikation",
   "http://dataportal.se/filter/spec-standard": "Interoperabel Basspecifikation",
+  "http://dataportal.se/filter/specification": "Specifikation",
   "http://publications.europa.eu/resource/authority/data-theme/AGRI": "Jordbruk, fiske, skogsbruk och livsmedel",
   "http://publications.europa.eu/resource/authority/data-theme/ECON": "Ekonomi och finans",
   "http://publications.europa.eu/resource/authority/data-theme/EDUC": "Utbildning, kultur och sport",

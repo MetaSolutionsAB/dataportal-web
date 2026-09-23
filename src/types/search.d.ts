@@ -53,6 +53,13 @@ export interface FacetSpecificationItem {
   exclusive?: boolean;
   excludeProperties?: string[];
   includeProperties?: string[];
+  // Facet has no UI; its value is set through this URL parameter
+  urlParam?: string;
+  // Only accept facet values whose resource matches these constraints
+  valueConstraint?: {
+    rdfTypes: ESRdfType[];
+    requiredProperties?: string[];
+  };
 }
 
 export interface SearchResult {

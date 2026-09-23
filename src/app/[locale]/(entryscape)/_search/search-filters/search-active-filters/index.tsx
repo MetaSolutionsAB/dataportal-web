@@ -51,10 +51,24 @@ export function SearchActiveFilters({
 
   // The link's own title is only as good as its builder; prefer the fetched one.
   const facetTitle = (facetValue: SearchFacetValue) =>
-    Object.values(search.allFacets || {})
-      .find((facet) => facet.predicate === facetValue.facet)
-      ?.facetValues?.find((value) => value.resource === facetValue.resource)
+    Object.entries(search.allFacets || {})
+      .find(
+        ([key, facet]) =>
+          facet.predicate === facetValue.facet &&
+          (!facetValue.customLabel || key === facetValue.customLabel),
+      )?.[1]
+      .facetValues?.find((value) => value.resource === facetValue.resource)
       ?.title;
+
+  // Values without a facet in the UI (URL-only) are prefixed with their label
+  const facetValueLabel = (facetValue: SearchFacetValue) => {
+    const title = facetTitle(facetValue);
+    if (title) return title;
+    const valueTitle = facetValue.title || facetValue.resource;
+    return facetValue.customLabel
+      ? `${tResource(facetValue.customLabel)}: ${valueTitle}`
+      : valueTitle;
+  };
 
   // Create an array of active special search filters
   const activecustomSearchFilters = Object.entries(search.allFacets || {})
@@ -97,9 +111,7 @@ export function SearchActiveFilters({
           {search.request.facetValues?.map((facetValue: SearchFacetValue) => {
             const label =
               !facetValue.customFilter && !facetValue.customSearch
-                ? facetTitle(facetValue) ||
-                  facetValue.title ||
-                  facetValue.resource
+                ? facetValueLabel(facetValue)
                 : tResource(facetValue.customLabel || facetValue.facet);
 
             return (

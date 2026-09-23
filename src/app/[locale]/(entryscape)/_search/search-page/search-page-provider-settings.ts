@@ -22,6 +22,11 @@ interface FacetConfig {
   customFilter?: string; // Special case for special filters with checkbox
   customSearch?: ESRdfType[]; // Special case for special filters with search
   customLabel?: string; // Overrides the facet key used for its display label
+  urlParam?: string; // Facet has no UI; its value is set through this URL parameter
+  valueConstraint?: {
+    rdfTypes: ESRdfType[];
+    requiredProperties?: string[];
+  }; // Only accept values whose resource matches these constraints
 }
 
 interface HitSpecification {
@@ -170,6 +175,19 @@ export function createSearchProviderSettings(lang: string) {
             indexOrder: 8,
             group: "type",
             customFilter: "*",
+          },
+          {
+            resource: "http://purl.org/dc/terms/conformsTo",
+            type: ESType.uri,
+            dcatProperty: "dcterms:conformsTo",
+            indexOrder: 8,
+            group: "type",
+            customLabel: "http://dataportal.se/filter/specification",
+            urlParam: "spec",
+            valueConstraint: {
+              rdfTypes: [ESRdfType.spec_profile, ESRdfType.spec_standard],
+              requiredProperties: ["http://www.w3.org/ns/dx/prof/hasResource"],
+            },
           },
           {
             resource: "http://www.w3.org/ns/dcat#DataService",

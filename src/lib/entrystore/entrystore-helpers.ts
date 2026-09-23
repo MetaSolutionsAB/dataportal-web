@@ -23,8 +23,13 @@ export const getLocalizedValue = (
   metadata: Metadata,
   property: string,
   resourceURI?: string,
+  lang?: string,
 ) => {
   const values = metadata.find(resourceURI || null, property);
+  // Prefer the requested language when given
+  const langValue =
+    lang && values.find((v: MetadataValue) => v.getLanguage() === lang);
+  if (langValue) return langValue.getValue() || "";
   // Try to find Swedish value first
   const svValue = values.find((v: MetadataValue) => v.getLanguage() === "sv");
   // Fall back to English if no Swedish
